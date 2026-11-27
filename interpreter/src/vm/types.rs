@@ -284,6 +284,31 @@ impl<'a> Value<'a> {
         Ok(None)
     }
 
+    /// Leftmost-longest match of this value, used as a regex, in `haystack`.
+    /// Returns the whole match followed by one entry per parenthesized
+    /// subexpression (`None` where it did not take part in the match).
+    ///
+    /// A regex value compiles and caches its automaton like
+    /// [`Self::matches_regex`]; any other value is a dynamic regex whose
+    /// string value is the pattern.
+    pub fn regex_captures(
+        &self,
+        haystack: &[u8],
+        mode: ExecMode,
+    ) -> Result<Option<Box<[Option<minrx::Match>]>>, RegexError> {
+        if let AwkValue::Regex(pattern) = &self.0 {
+            let mut slot = pattern.automaton.borrow_mut();
+            let re = match &mut *slot {
+                Some(re) => re,
+                None => slot.insert(regex::automaton(pattern, mode, false)?),
+            };
+            Ok(re.captures(haystack)?)
+        } else {
+            let re = regex::automaton(&self.to_bytes(), mode, false)?;
+            Ok(re.captures(haystack)?)
+        }
+    }
+
     pub fn array_len(&self) -> Option<usize> {
         self.0.array_len()
     }

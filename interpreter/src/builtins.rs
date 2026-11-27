@@ -52,12 +52,11 @@ impl BuiltinError {
 impl<'a> Interpreter<'a> {
     /// Dispatch a built-in function over `args`.
     ///
-    /// Kept on [`Interpreter`] so future builtins can use `ExecMode`, I/O, and
-    /// other VM state without reshaping the call site. Currently `&self` is
-    /// enough; switch to `&mut self` (and copy/own args at the call site) when
-    /// a builtin needs to mutate the VM.
+    /// Kept on [`Interpreter`] so builtins can use `ExecMode`, I/O, and other
+    /// VM state. Takes `&mut self` because some builtins set variables (e.g.
+    /// `match` sets `RSTART` and `RLENGTH`), so the call site owns the args.
     pub(crate) fn call_builtin(
-        &self,
+        &mut self,
         fun: BuiltinFunction,
         args: &[Value<'a>],
     ) -> Result<Value<'a>, BuiltinError> {
@@ -103,10 +102,10 @@ impl<'a> Interpreter<'a> {
                 Ok(Value::new_int(v.is_array() as i32))
             }
             BuiltinFunction::Split => self.builtin_split(args),
+            BuiltinFunction::Match => self.builtin_match(args),
             // Placeholders — call glue and dispatch exist; bodies come later.
             BuiltinFunction::Sub
             | BuiltinFunction::Gsub
-            | BuiltinFunction::Match
             | BuiltinFunction::Sprintf
             | BuiltinFunction::Gensub
             | BuiltinFunction::Patsplit
@@ -181,6 +180,47 @@ impl<'a> Interpreter<'a> {
         }
 
         Ok(Value::new_num(fields.len() as f64))
+    }
+
+    /// `match(s, r [, a])`: the 1-based position of the leftmost-longest match
+    /// of regex `r` in `s`, or 0. Sets `RSTART` to the same value and
+    /// `RLENGTH` to the length of the match, or -1 if there is none.
+    ///
+    /// The gawk extension `a` is cleared, then `a[0]` holds the matched text
+    /// and `a[n]` the text of the `n`th parenthesized subexpression, with
+    /// `a[n, "start"]` and `a[n, "length"]` (joined by `SUBSEP`) for each.
+    fn builtin_match(&mut self, args: &[Value<'a>]) -> Result<Value<'a>, BuiltinError> {
+        let args = require_args(args, 2, 3)?;
+        let s = value_bytes(&args[0]);
+        let captures = args[1]
+            .regex_captures(&s, self.mode)
+            .map_err(BuiltinError::Regex)?;
+        let whole = captures
+            .as_deref()
+            .and_then(|c| c.first().copied().flatten());
+
+        let (start, length) = whole.map_or((0, -1), |m| {
+            ((m.start + 1) as i64, (m.end - m.start) as i64)
+        });
+        let (start, length) = (start as f64, length as f64);
+        *self.symbols.get_btin_mut(BuiltInVar::Rstart) = Value::new_num(start);
+        *self.symbols.get_btin_mut(BuiltInVar::Rlength) = Value::new_num(length);
+
+        if let Some(arr) = args.get(2) {
+            let mut arr = arr.clone();
+            arr.reset_array();
+            let subsep = value_bytes(self.symbols.get_btin(BuiltInVar::Subsep));
+            for (i, m) in captures.iter().flatten().enumerate() {
+                let Some(m) = m else { continue };
+                let index = array_key(i);
+                let sub_key = |name: &[u8]| [&index[..], &subsep, name].concat();
+                arr.array_insert(sub_key(b"start"), Value::new_num((m.start + 1) as f64));
+                arr.array_insert(sub_key(b"length"), Value::new_num((m.end - m.start) as f64));
+                arr.array_insert(index, Value::new_string(s[m.start..m.end].into()));
+            }
+        }
+
+        Ok(Value::new_num(start))
     }
 }
 

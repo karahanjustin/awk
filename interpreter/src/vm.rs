@@ -425,9 +425,11 @@ impl<'a> Interpreter<'a> {
                     self.write_reg(dest, Value::new_string(buf));
                 }
                 Instruction::IntrinsicCall { dest, start, end, fun } => {
-                    let args = self.read_reg_range(start..end);
+                    // Owned, so builtins can mutate the VM (e.g. `RSTART`).
+                    let args: SmallVec<[Value<'a>; 4]> =
+                        self.read_reg_range(start..end).iter().cloned().collect();
 
-                    match self.call_builtin(fun, args) {
+                    match self.call_builtin(fun, &args) {
                         Ok(val) => self.write_reg(dest, val),
                         Err(err) => {
                             return Err(err.into_interpreter_error(self.get_span(metadata)));

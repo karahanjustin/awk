@@ -1682,3 +1682,54 @@ fn builtin_split_separators_array() {
 fn builtin_split_arity() {
     ucmd().arg(r#"BEGIN { split("a") }"#).fails();
 }
+
+#[test]
+fn builtin_match_sets_rstart_and_rlength() {
+    ucmd()
+        .arg(
+            r#"BEGIN {
+                print match("foobar", /o+/), RSTART, RLENGTH
+                print match("abc", /z/), RSTART, RLENGTH
+                print match("", /^/), RSTART, RLENGTH
+            }"#,
+        )
+        .succeeds()
+        .stdout_only("2 2 2\n0 0 -1\n1 1 0\n");
+}
+
+#[test]
+fn builtin_match_dynamic_regex() {
+    ucmd()
+        .arg(r#"BEGIN { r = "b+"; print match("abbbc", r), RLENGTH; print match("a.b", "\\.") }"#)
+        .succeeds()
+        .stdout_only("2 3\n2\n");
+}
+
+#[test]
+fn builtin_match_regex_argument_is_not_matched_against_record() {
+    ucmd()
+        .arg(r"{ print match($0, /[0-9]+/), RLENGTH }")
+        .pipe_in("ab12cd\n")
+        .succeeds()
+        .stdout_only("3 2\n");
+}
+
+#[test]
+fn builtin_match_array() {
+    ucmd()
+        .arg(
+            r#"BEGIN {
+                match("foooobazbarrrrr", /(fo+).+(bar*)/, arr)
+                for (i = 0; i in arr; i++) print i, arr[i], arr[i, "start"], arr[i, "length"]
+                match("ab", /(x)|(b)/, arr); print length(arr), (1 in arr), arr[2]
+                match("q", /x/, arr); print length(arr)
+            }"#,
+        )
+        .succeeds()
+        .stdout_only("0 foooobazbarrrrr 1 15\n1 foooo 1 5\n2 barrrrr 9 7\n6 0 b\n0\n");
+}
+
+#[test]
+fn builtin_match_arity() {
+    ucmd().arg(r#"BEGIN { match("a") }"#).fails();
+}
