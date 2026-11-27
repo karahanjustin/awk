@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # This file is part of the uutils awk package.
 #
 # For the full copyright and license information, please view the LICENSE
@@ -252,7 +252,7 @@ record_result() {
 # our universe. Group-skipped tests never echo, so they fall out as SKIP.
 declare -A ATTEMPTED=()
 while IFS= read -r line; do
-    [[ -n "${IS_TEST[$line]:-}" ]] && ATTEMPTED["$line"]=1
+    [[ -n "$line" && -n "${IS_TEST[$line]:-}" ]] && ATTEMPTED["$line"]=1
 done < "$RUN_LOG"
 
 # Failed tests = leftover `_<name>` markers (gawk only removes them on a match).
