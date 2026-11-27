@@ -13,12 +13,14 @@
 //! Behavior follows the [gawk built-in function](https://www.gnu.org/software/gawk/manual/html_node/Built_002din.html)
 //! documentation. Non-trivial builtins are stubbed with `todo!` until implemented.
 
+use minrx::RegexError;
 use parser::{AriadneSpan, BuiltinFunction};
 
 use crate::{
     InterpreterError,
+    ir::BuiltInVar,
     vm::{
-        Interpreter,
+        Interpreter, Record,
         types::{Value, str_to_num},
     },
 };
@@ -32,14 +34,17 @@ const BIT_MASK: u64 = (1u64 << 53) - 1;
 pub(crate) enum BuiltinError {
     /// Wrong number of arguments; `expected` is the arity bound shown to the user.
     Arity { expected: u8, given: u8 },
+    /// A separator or pattern argument is not a valid regex.
+    Regex(RegexError),
 }
 
 impl BuiltinError {
-    pub(crate) const fn into_interpreter_error(self, span: AriadneSpan) -> InterpreterError {
+    pub(crate) fn into_interpreter_error(self, span: AriadneSpan) -> InterpreterError {
         match self {
             Self::Arity { expected, given } => {
                 InterpreterError::ArityMismatch(span, expected, given)
             }
+            Self::Regex(err) => InterpreterError::Regex(span, err),
         }
     }
 }
@@ -97,9 +102,9 @@ impl<'a> Interpreter<'a> {
                 let v = &require_args(args, 1, 1)?[0];
                 Ok(Value::new_int(v.is_array() as i32))
             }
+            BuiltinFunction::Split => self.builtin_split(args),
             // Placeholders — call glue and dispatch exist; bodies come later.
-            BuiltinFunction::Split
-            | BuiltinFunction::Sub
+            BuiltinFunction::Sub
             | BuiltinFunction::Gsub
             | BuiltinFunction::Match
             | BuiltinFunction::Sprintf
@@ -130,6 +135,58 @@ impl<'a> Interpreter<'a> {
             _ => Err(BuiltinError::Arity { expected: 1, given: args.len() as u8 }),
         }
     }
+}
+
+impl<'a> Interpreter<'a> {
+    /// `split(s, a [, fs [, seps]])`: clears `a` and stores the fields of `s`
+    /// in `a[1]`..`a[n]`, split like a record with `fs` (default `FS`) as the
+    /// field separator. Returns `n`.
+    ///
+    /// The gawk extension `seps` receives the separator text, `seps[i]` being
+    /// the one between `a[i]` and `a[i+1]`. With the default whitespace
+    /// splitting, leading and trailing blanks go to `seps[0]` and `seps[n]`.
+    fn builtin_split(&self, args: &[Value<'a>]) -> Result<Value<'a>, BuiltinError> {
+        let args = require_args(args, 2, 4)?;
+        let s = value_bytes(&args[0]);
+        let sep = args
+            .get(2)
+            .unwrap_or_else(|| self.symbols.get_btin(BuiltInVar::Fs));
+        let (raw, fields) = Record::split_str(&s, sep, self.mode).map_err(BuiltinError::Regex)?;
+
+        let mut arr = args[1].clone();
+        arr.reset_array();
+        for (i, span) in fields.iter().enumerate() {
+            arr.array_insert(array_key(i + 1), Value::new_string(raw[span.ix()].into()));
+        }
+
+        if let Some(seps) = args.get(3) {
+            let mut seps = seps.clone();
+            seps.reset_array();
+            for (i, pair) in fields.windows(2).enumerate() {
+                let text = &raw[pair[0].end as usize..pair[1].start as usize];
+                seps.array_insert(array_key(i + 1), Value::new_string(text.into()));
+            }
+            let blanks = !sep.is_regex() && *sep.to_bytes() == *b" ";
+            if blanks && !raw.is_empty() {
+                let lead = fields.first().map_or(raw.len(), |f| f.start as usize);
+                let trail = fields.last().map_or(raw.len(), |f| f.end as usize);
+                if lead > 0 {
+                    seps.array_insert(array_key(0), Value::new_string(raw[..lead].into()));
+                }
+                if trail < raw.len() {
+                    let key = array_key(fields.len());
+                    seps.array_insert(key, Value::new_string(raw[trail..].into()));
+                }
+            }
+        }
+
+        Ok(Value::new_num(fields.len() as f64))
+    }
+}
+
+/// The subscript string for integer index `i`.
+fn array_key(i: usize) -> std::vec::Vec<u8> {
+    i.to_string().into_bytes()
 }
 
 const fn require_args<'a, 'b>(

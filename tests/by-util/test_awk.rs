@@ -1608,3 +1608,77 @@ fn fatal_error_skips_end() {
         .fails_with_code(2)
         .no_stdout();
 }
+
+#[test]
+fn builtin_split_default_fs() {
+    ucmd()
+        .arg(r#"BEGIN { n = split("  a b\tc\n", arr); print n, arr[1], arr[2], arr[3] }"#)
+        .succeeds()
+        .stdout_only("3 a b c\n");
+}
+
+#[test]
+fn builtin_split_uses_fs() {
+    ucmd()
+        .arg(r#"BEGIN { FS = ":"; n = split("a:b::c", arr); print n, arr[3] == "", arr[4] }"#)
+        .succeeds()
+        .stdout_only("4 1 c\n");
+}
+
+#[test]
+fn builtin_split_separator_argument() {
+    ucmd()
+        .arg(
+            r#"BEGIN {
+                n = split("a.b.c", arr, "."); print n, arr[2]
+                n = split("a1b22c", arr, /[0-9]+/); print n, arr[1] arr[2] arr[3]
+                n = split("x--y", arr, "-+"); print n, arr[2]
+                n = split("abc", arr, ""); print n, arr[1], arr[3]
+            }"#,
+        )
+        .succeeds()
+        .stdout_only("3 b\n3 abc\n2 y\n3 a c\n");
+}
+
+#[test]
+fn builtin_split_regex_argument_is_not_matched_against_record() {
+    ucmd()
+        .arg(r#"{ n = split("a1b", arr, /1/); print n, arr[2] }"#)
+        .pipe_in("1\n")
+        .succeeds()
+        .stdout_only("2 b\n");
+}
+
+#[test]
+fn builtin_split_clears_array() {
+    ucmd()
+        .arg(
+            r#"BEGIN {
+                arr["old"] = 1
+                n = split("x y", arr); print n, length(arr), ("old" in arr)
+                n = split("", arr); print n, length(arr)
+            }"#,
+        )
+        .succeeds()
+        .stdout_only("2 2 0\n0 0\n");
+}
+
+#[test]
+fn builtin_split_separators_array() {
+    ucmd()
+        .arg(
+            r#"BEGIN {
+                n = split("a, b,c", arr, / *, */, seps)
+                print n, "[" seps[1] "]", "[" seps[2] "]", length(seps)
+                n = split("  a  b ", arr, " ", seps)
+                print n, "[" seps[0] "]", "[" seps[1] "]", "[" seps[2] "]"
+            }"#,
+        )
+        .succeeds()
+        .stdout_only("3 [, ] [,] 2\n2 [  ] [  ] [ ]\n");
+}
+
+#[test]
+fn builtin_split_arity() {
+    ucmd().arg(r#"BEGIN { split("a") }"#).fails();
+}

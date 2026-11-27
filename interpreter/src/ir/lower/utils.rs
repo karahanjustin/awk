@@ -305,6 +305,9 @@ pub(super) enum RtType {
     Scalar,
     Array,
     Any,
+    /// A scalar, but a bare `/re/` is passed as the regex itself instead of
+    /// being lowered to `$0 ~ /re/` (e.g. the separator of `split`).
+    Regex,
 }
 
 // Thin newtype wrapper is dependency-injected an will only implement IntoIterator.
@@ -323,7 +326,7 @@ impl CallConvGen {
             BuiltinFunction::Split => Self(SmallVec::from_slice(&[
                 RtType::Scalar,
                 RtType::Array,
-                RtType::Scalar,
+                RtType::Regex,
                 RtType::Array,
             ])),
             BuiltinFunction::Sub => Self(SmallVec::from_elem(RtType::Scalar, 3)),

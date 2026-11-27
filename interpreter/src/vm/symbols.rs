@@ -372,6 +372,39 @@ impl Record {
         })
     }
 
+    /// Splits `s` the way a record is split with `sep` as `FS`, for the
+    /// `split()` built-in. A regex constant (`/,/`) is always used as a
+    /// regex, even if it is a single character. Returns the bytes of `s` and
+    /// the spans of its fields, without the `$0` span.
+    pub fn split_str(
+        s: &[u8],
+        sep: &Value,
+        mode: ExecMode,
+    ) -> Result<(Vec<u8>, Vec<Span>), RegexError> {
+        let mut rec = Self { raw: s.to_vec(), ..Self::default() };
+        let split_mode = if sep.is_regex() {
+            SplitMode::FsRegex
+        } else {
+            SplitMode::from_fs(sep, mode)
+        };
+        let fields = if rec.raw.is_empty() {
+            rec.init_fields().1
+        } else {
+            match split_mode {
+                SplitMode::FsWhitespace => rec.fs_whitespace_split(),
+                SplitMode::FsRegex => rec.fs_regex_split(&sep.to_bytes(), mode)?,
+                SplitMode::FsSingleChar(c) => rec.fs_char_split(c),
+                SplitMode::FsFieldPerChar => rec.fs_all_split(),
+                SplitMode::FsPosixEmpty => rec.fs_empty_posix_split(),
+                SplitMode::Fpat | SplitMode::Fieldwidths => {
+                    unreachable!("never derived from a separator")
+                }
+            }
+        };
+        let fields = fields[1..].to_vec();
+        Ok((rec.raw, fields))
+    }
+
     /// Fixed-width splitting via `FIELDWIDTHS` (gawk extension).
     ///
     /// Uses the designators cached at assignment time. Counts are in **bytes**

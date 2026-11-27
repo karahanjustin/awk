@@ -24,6 +24,7 @@ use parser::{
 };
 use rc_vec::RcVec;
 use smallvec::SmallVec;
+pub(crate) use symbols::Record;
 pub use symbols::SymbolTable;
 
 use crate::{
@@ -34,7 +35,6 @@ use crate::{
     },
     vm::{
         io::{FilePath, IoRequest, IoResponse},
-        symbols::Record,
         types::Value,
     },
 };
@@ -79,7 +79,7 @@ pub struct Interpreter<'a> {
     /// Cached regexp `Value` for multi-character `RS`; invalidated when `RS` changes.
     rs_regex_cache: Option<Value<'a>>,
     consts: Consts<'a>,
-    mode: ExecMode,
+    pub(crate) mode: ExecMode,
     frames: StdVec<CallFrame>,
     metadata: MetadataStore<AriadneSpan>,
 }

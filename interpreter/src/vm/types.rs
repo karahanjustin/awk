@@ -292,6 +292,10 @@ impl<'a> Value<'a> {
         matches!(self, Self(AwkValue::Array(_)))
     }
 
+    pub const fn is_regex(&self) -> bool {
+        matches!(self, Self(AwkValue::Regex(_)))
+    }
+
     pub fn array_insert(&mut self, key: Vec<u8>, val: Self) -> Option<()> {
         self.0.array_insert(key, val.0)
     }
