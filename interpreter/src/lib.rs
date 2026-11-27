@@ -4,6 +4,7 @@
 // files that was distributed with this source code.
 
 mod builtins;
+mod format;
 pub(crate) mod ir;
 mod vm;
 
@@ -40,6 +41,8 @@ pub enum InterpreterError {
     NegativeNf(AriadneSpan, i32),
     #[error("{1}")]
     Regex(AriadneSpan, RegexError),
+    #[error("Not enough arguments to satisfy the format string!")]
+    FormatArgs(AriadneSpan),
 }
 
 impl InterpreterError {
@@ -54,7 +57,8 @@ impl InterpreterError {
             | Self::ArityMismatch(span, _, _)
             | Self::UnknownFunction(span)
             | Self::InvalidFieldwidths(span)
-            | Self::NegativeNf(span, _) => self.add_diagnostic_cached(store, span.clone()),
+            | Self::NegativeNf(span, _)
+            | Self::FormatArgs(span) => self.add_diagnostic_cached(store, span.clone()),
         }
     }
 }
@@ -74,7 +78,8 @@ impl Diagnostic for InterpreterError {
             | &Self::ArityMismatch(AriadneSpan(_, span), _, _)
             | &Self::UnknownFunction(AriadneSpan(_, span))
             | &Self::InvalidFieldwidths(AriadneSpan(_, span))
-            | &Self::NegativeNf(AriadneSpan(_, span), _) => Some(span),
+            | &Self::NegativeNf(AriadneSpan(_, span), _)
+            | &Self::FormatArgs(AriadneSpan(_, span)) => Some(span),
         }
     }
     fn add_labels(&self, span: AriadneSpan, report: &mut ReportBuilder<AriadneSpan>) {

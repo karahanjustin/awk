@@ -1608,3 +1608,55 @@ fn fatal_error_skips_end() {
         .fails_with_code(2)
         .no_stdout();
 }
+
+#[test]
+fn builtin_sprintf_conversions() {
+    ucmd()
+        .arg(
+            r#"BEGIN {
+                print sprintf("%d|%5.2f|%-4s|%x|%o|%c|%e|%g", 3.9, 3.14159, "ab", 255, 8, 65, 1234.5, 0.0001)
+                print sprintf("%c%c", "xyz", 66)
+                print sprintf("%%|%5s|%.1s", "a", "bc")
+            }"#,
+        )
+        .succeeds()
+        .stdout_only("3| 3.14|ab  |ff|10|A|1.234500e+03|0.0001\nxB\n%|    a|b\n");
+}
+
+#[test]
+fn builtin_sprintf_flags_and_precision() {
+    ucmd()
+        .arg(
+            r#"BEGIN {
+                print sprintf("<%+d><% d><%05d><%-5d><%.3d>", 1, 1, -42, 7, 5)
+                print sprintf("<%#o><%#x><%#.0f><%.0d>", 8, 255, 1, 0)
+                print sprintf("<%*d><%-*d><%.*f>", 4, 1, 3, 2, 1, 2.25)
+            }"#,
+        )
+        .succeeds()
+        .stdout_only("<+1>< 1><-0042><7    ><005>\n<010><0xff><1.><>\n<   1><2  ><2.2>\n");
+}
+
+#[test]
+fn builtin_sprintf_positional_args() {
+    ucmd()
+        .arg(r#"BEGIN { print sprintf("%2$s %1$s|%3$*2$.*1$d", 2, 5, 7) }"#)
+        .succeeds()
+        .stdout_only("5 2|   07\n");
+}
+
+#[test]
+fn builtin_sprintf_inf_and_nan() {
+    ucmd()
+        .arg(r#"BEGIN { print sprintf("<%f><%-6E><%5d>", "-nan", "-inf", "+inf") }"#)
+        .succeeds()
+        .stdout_only("<-nan><-INF  ><  inf>\n");
+}
+
+#[test]
+fn builtin_sprintf_not_enough_args() {
+    ucmd()
+        .arg(r#"BEGIN { print sprintf("%d %d", 1) }"#)
+        .fails()
+        .stderr_contains("Not enough arguments");
+}

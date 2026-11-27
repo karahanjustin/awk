@@ -292,6 +292,14 @@ impl<'a> Value<'a> {
         matches!(self, Self(AwkValue::Array(_)))
     }
 
+    /// Whether `%c` and friends see a number: numbers and numeric strings.
+    pub const fn is_number(&self) -> bool {
+        matches!(
+            self,
+            Self(AwkValue::Float(_) | AwkValue::Int(_) | AwkValue::Bool(_) | AwkValue::StrNum(_))
+        )
+    }
+
     pub fn array_insert(&mut self, key: Vec<u8>, val: Self) -> Option<()> {
         self.0.array_insert(key, val.0)
     }

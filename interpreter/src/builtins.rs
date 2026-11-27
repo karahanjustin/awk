@@ -16,7 +16,7 @@
 use parser::{AriadneSpan, BuiltinFunction};
 
 use crate::{
-    InterpreterError,
+    InterpreterError, format,
     vm::{
         Interpreter,
         types::{Value, str_to_num},
@@ -32,6 +32,8 @@ const BIT_MASK: u64 = (1u64 << 53) - 1;
 pub(crate) enum BuiltinError {
     /// Wrong number of arguments; `expected` is the arity bound shown to the user.
     Arity { expected: u8, given: u8 },
+    /// The format string of `sprintf` needs more arguments.
+    FormatArgs,
 }
 
 impl BuiltinError {
@@ -40,6 +42,7 @@ impl BuiltinError {
             Self::Arity { expected, given } => {
                 InterpreterError::ArityMismatch(span, expected, given)
             }
+            Self::FormatArgs => InterpreterError::FormatArgs(span),
         }
     }
 }
@@ -97,12 +100,12 @@ impl<'a> Interpreter<'a> {
                 let v = &require_args(args, 1, 1)?[0];
                 Ok(Value::new_int(v.is_array() as i32))
             }
+            BuiltinFunction::Sprintf => sprintf(args),
             // Placeholders — call glue and dispatch exist; bodies come later.
             BuiltinFunction::Split
             | BuiltinFunction::Sub
             | BuiltinFunction::Gsub
             | BuiltinFunction::Match
-            | BuiltinFunction::Sprintf
             | BuiltinFunction::Gensub
             | BuiltinFunction::Patsplit
             | BuiltinFunction::Close
@@ -130,6 +133,16 @@ impl<'a> Interpreter<'a> {
             _ => Err(BuiltinError::Arity { expected: 1, given: args.len() as u8 }),
         }
     }
+}
+
+/// `sprintf(format, ...)`: the arguments formatted like `printf` would.
+fn sprintf<'a>(args: &[Value<'a>]) -> Result<Value<'a>, BuiltinError> {
+    let (fmt, rest) = args
+        .split_first()
+        .ok_or(BuiltinError::Arity { expected: 1, given: 0 })?;
+    let mut out = std::vec::Vec::new();
+    format::format(&fmt.to_bytes(), rest, &mut out).map_err(|_| BuiltinError::FormatArgs)?;
+    Ok(Value::new_string(out.as_slice().into()))
 }
 
 const fn require_args<'a, 'b>(
